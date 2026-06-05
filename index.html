@@ -162,6 +162,20 @@
       return `${min}:${String(s).padStart(2,'0')}`;
     }
 
+    function parseDurationSeconds(iso) {
+      const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+      if (!m) return 0;
+      return (parseInt(m[1] || 0) * 3600) + (parseInt(m[2] || 0) * 60) + parseInt(m[3] || 0);
+    }
+
+    function matchesDuration(seconds, filter) {
+      if (!filter) return true;
+      if (filter === 'short')  return seconds < 240;
+      if (filter === 'medium') return seconds >= 240 && seconds <= 1200;
+      if (filter === 'long')   return seconds > 1200;
+      return true;
+    }
+
     function formatDate(iso) {
       return new Date(iso).toLocaleDateString('nl-BE', { year:'numeric', month:'short', day:'numeric' });
     }
@@ -218,7 +232,7 @@
 
       const after = publishedAfterDate(filters.period);
       if (after) base.set('publishedAfter', after);
-      if (filters.duration) base.set('videoDuration', filters.duration);
+      // Duurfilter wordt client-side toegepast na fetchStats
 
       for (let page = 0; page < 3; page++) {
         setStatus(`Pagina ${page + 1}/3 ophalen...`);
@@ -262,10 +276,12 @@
         });
         const data = await apiFetch(`${API_BASE}/videos?${params}`);
         for (const item of data.items || []) {
+          const rawDuration = item.contentDetails?.duration || '';
           stats[item.id] = {
             views: parseInt(item.statistics?.viewCount || 0),
             likes: parseInt(item.statistics?.likeCount || 0),
-            duration: parseDuration(item.contentDetails?.duration || '')
+            duration: parseDuration(rawDuration),
+            durationSeconds: parseDurationSeconds(rawDuration)
           };
         }
       }
@@ -362,6 +378,7 @@
         setStatus('Rangschikken...');
         let videos = videoIds
           .filter(id => stats[id] && stats[id].views >= minViews)
+          .filter(id => matchesDuration(stats[id].durationSeconds, filters.duration))
           .map(id => ({
             id,
             ...snippets[id],
